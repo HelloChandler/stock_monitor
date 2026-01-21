@@ -1,0 +1,6 @@
+#gm3
+#python.exe -m pip install gm -i https://mirrors.aliyun.com/pypi/simple/ -U
+flask==2.3.0
+flask-socketio==5.3.0
+python-socketio==5.8.0
+eventlet==0.33.3

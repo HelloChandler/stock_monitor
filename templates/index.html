@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>掘金实时监控大屏</title>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #0f172a 100%);
+            font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+            color: #e2e8f0;
+            overflow-x: hidden;
+        }
+
+        /* 顶部导航栏 */
+        .header {
+            background: rgba(15, 23, 42, 0.9);
+            backdrop-filter: blur(20px);
+            padding: 20px 40px;
+            border-bottom: 2px solid #334155;
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+        }
+
+        .header-content {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            max-width: 1800px;
+            margin: 0 auto;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .logo-icon {
+            font-size: 2.5em;
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+        }
+
+        .logo-text h1 {
+            font-size: 1.8em;
+            font-weight: 700;
+            background: linear-gradient(135deg, #3b82f6 0%, #06b6d4 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .logo-text p {
+            color: #64748b;
+            font-size: 0.9em;
+            margin-top: 2px;
+        }
+
+        .status-bar {
+            display: flex;
+            gap: 30px;
+            align-items: center;
+        }
+
+        .status-item {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .status-label {
+            color: #64748b;
+            font-size: 0.85em;
+        }
+
+        .status-value {
+            font-size: 1.1em;
+            font-weight: 600;
+            color: #10b981;
+        }
+
+        .connection-status {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 16px;
+            background: rgba(16, 185, 129, 0.1);
+            border: 1px solid #10b981;
+            border-radius: 20px;
+            font-size: 0.9em;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            background: #10b981;
+            border-radius: 50%;
+            animation: blink 1.5s ease-in-out infinite;
+        }
+
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+
+        /* 主内容区 */
+        .container {
+            max-width: 1800px;
+            margin: 0 auto;
+            padding: 30px 40px;
+        }
+
+        /* 股票卡片网格 */
+        .stocks-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 25px;
+            margin-bottom: 40px;
+        }
+
+        .stock-card {
+            background: linear-gradient(135deg, rgba(30, 41, 59, 0.8) 0%, rgba(15, 23, 42, 0.9) 100%);
+            border: 1px solid #334155;
+            border-radius: 20px;
+            padding: 25px;
+            cursor: pointer;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .stock-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: linear-gradient(90deg, #3b82f6, #06b6d4);
+            transform: scaleX(0);
+            transition: transform 0.3s ease;
+        }
+
+        .stock-card:hover {
+            transform: translateY(-8px);
+            border-color: #3b82f6;
+            box-shadow: 0 20px 40px rgba(59, 130, 246, 0.3);
+        }
+
+        .stock-card:hover::before {
+            transform: scaleX(1);
+        }
+
+        .stock-card.selected {
+            border-color: #3b82f6;
+            box-shadow: 0 0 30px rgba(59, 130, 246, 0.5);
+        }
+
+        .stock-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 20px;
+        }
+
+        .stock-info h3 {
+            font-size: 1.5em;
+            font-weight: 700;
+            color: #f1f5f9;
+            margin-bottom: 5px;
+        }
+
+        .stock-code {
+            color: #64748b;
+            font-size: 0.9em;
+            font-family: 'Courier New', monospace;
+        }
+
+        .trend-icon {
+            font-size: 2em;
+            animation: float 3s ease-in-out infinite;
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-5px); }
+        }
+
+        .price-section {
+            margin-bottom: 20px;
+        }
+
+        .current-price {
+            font-size: 2.8em;
+            font-weight: 700;
+            color: #f1f5f9;
+            line-height: 1;
+            margin-bottom: 10px;
+        }
+
+        .price-change {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 16px;
+            border-radius: 10px;
+            font-size: 1.1em;
+            font-weight: 600;
+        }
+
+        .price-change.positive {
+            background: rgba(239, 68, 68, 0.15);
+            color: #ef4444;
+            border: 1px solid rgba(239, 68, 68, 0.3);
+        }
+
+        .price-change.negative {
+            background: rgba(16, 185, 129, 0.15);
+            color: #10b981;
+            border: 1px solid rgba(16, 185, 129, 0.3);
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 15px;
+            padding-top: 20px;
+            border-top: 1px solid #334155;
+        }
+
+        .stat-item {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .stat-label {
+            color: #64748b;
+            font-size: 0.85em;
+        }
+
+        .stat-value {
+            color: #e2e8f0;
+            font-size: 1em;
+            font-weight: 600;
+        }
+
+        /* 图表区域 */
+        .charts-section {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(600px, 1fr));
+            gap: 25px;
+        }
+
+        .chart-container {
+            background: linear-gradient(135deg, rgba(30, 41, 59, 0.8) 0%, rgba(15, 23, 42, 0.9) 100%);
+            border: 1px solid #334155;
+            border-radius: 20px;
+            padding: 25px;
+            position: relative;
+        }
+
+        .chart-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .chart-title {
+            font-size: 1.3em;
+            font-weight: 600;
+            color: #f1f5f9;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .chart-icon {
+            font-size: 1.2em;
+        }
+
+        .chart {
+            width: 100%;
+            height: 400px;
+        }
+
+        /* 响应式设计 */
+        @media (max-width: 1400px) {
+            .charts-section {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .header-content {
+                flex-direction: column;
+                gap: 20px;
+            }
+
+            .stocks-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- 顶部导航 -->
+    <div class="header">
+        <div class="header-content">
+            <div class="logo">
+                <div class="logo-icon">📊</div>
+                <div class="logo-text">
+                    <h1>掘金量化监控系统</h1>
+                    <p>Powered by GM Quant</p>
+                </div>
+            </div>
+            <div class="status-bar">
+                <div class="status-item">
+                    <div class="status-label">最后更新</div>
+                    <div class="status-value" id="updateTime">--:--:--</div>
+                </div>
+                <div class="connection-status">
+                    <div class="status-dot"></div>
+                    <span id="connectionStatus">实时连接中</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 主内容 -->
+    <div class="container">
+        <!-- 股票卡片 -->
+        <div class="stocks-grid" id="stocksGrid"></div>
+
+        <!-- 图表区 -->
+        <div class="charts-section">
+            <div class="chart-container">
+                <div class="chart-header">
+                    <div class="chart-title">
+                        <span class="chart-icon">📈</span>
+                        <span id="chartStockName">分时走势</span>
+                    </div>
+                </div>
+                <div id="priceChart" class="chart"></div>
+            </div>
+
+            <div class="chart-container">
+                <div class="chart-header">
+                    <div class="chart-title">
+                        <span class="chart-icon">📊</span>
+                        <span>成交量分布</span>
+                    </div>
+                </div>
+                <div id="volumeChart" class="chart"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 初始化
+        const socket = io('http://localhost:5000/stock');
+        let selectedStock = null;
+        let stocksData = {};
+        let historyData = {};
+
+        // 初始化图表
+        const priceChart = echarts.init(document.getElementById('priceChart'));
+        const volumeChart = echarts.init(document.getElementById('volumeChart'));
+
+        // WebSocket连接
+        socket.on('connect', () => {
+            console.log('WebSocket连接成功');
+            document.getElementById('connectionStatus').textContent = '实时连接中';
+        });
+
+        socket.on('disconnect', () => {
+            console.log('WebSocket断开连接');
+            document.getElementById('connectionStatus').textContent = '连接断开';
+        });
+
+        // 接收股票更新
+        socket.on('stock_update', (data) => {
+            stocksData[data.symbol] = data;
+            updateStockCard(data);
+            updateUpdateTime(data.time);
+
+            // 如果是选中的股票，更新图表
+            if (selectedStock === data.symbol) {
+                fetchHistoryAndUpdateChart(data.symbol);
+            }
+        });
+
+        // 接收K线更新
+        socket.on('bar_update', (data) => {
+            if (!historyData[data.symbol]) {
+                historyData[data.symbol] = [];
+            }
+            historyData[data.symbol].push(data.data);
+
+            if (selectedStock === data.symbol) {
+                updateCharts(data.symbol);
+            }
+        });
+
+        // 更新股票卡片
+        function updateStockCard(stock) {
+            let card = document.getElementById('card-' + stock.symbol);
+
+            if (!card) {
+                card = createStockCard(stock);
+                document.getElementById('stocksGrid').appendChild(card);
+            }
+
+            // 更新内容
+            const priceEl = card.querySelector('.current-price');
+            const changeEl = card.querySelector('.price-change');
+            const trendIcon = card.querySelector('.trend-icon');
+
+            priceEl.textContent = '¥' + stock.price.toFixed(2);
+
+            const changeText = (stock.change >= 0 ? '+' : '') + stock.change.toFixed(2) +
+                             ' (' + (stock.change_pct >= 0 ? '+' : '') + stock.change_pct.toFixed(2) + '%)';
+            changeEl.textContent = changeText;
+            changeEl.className = 'price-change ' + (stock.change >= 0 ? 'positive' : 'negative');
+            trendIcon.textContent = stock.change >= 0 ? '📈' : '📉';
+
+            // 更新统计数据
+            card.querySelector('.volume-value').textContent = formatNumber(stock.volume);
+            card.querySelector('.amount-value').textContent = formatNumber(stock.amount);
+            card.querySelector('.high-value').textContent = '¥' + stock.high.toFixed(2);
+            card.querySelector('.low-value').textContent = '¥' + stock.low.toFixed(2);
+        }
+
+        // 创建股票卡片
+        function createStockCard(stock) {
+            const card = document.createElement('div');
+            card.className = 'stock-card';
+            card.id = 'card-' + stock.symbol;
+            card.onclick = () => selectStock(stock.symbol);
+
+            card.innerHTML = `
+                <div class="stock-header">
+                    <div class="stock-info">
+                        <h3>${stock.name}</h3>
+                        <div class="stock-code">${stock.symbol}</div>
+                    </div>
+                    <div class="trend-icon">${stock.change >= 0 ? '📈' : '📉'}</div>
+                </div>
+                <div class="price-section">
+                    <div class="current-price">¥${stock.price.toFixed(2)}</div>
+                    <div class="price-change ${stock.change >= 0 ? 'positive' : 'negative'}">
+                        ${(stock.change >= 0 ? '+' : '') + stock.change.toFixed(2)}
+                        (${(stock.change_pct >= 0 ? '+' : '') + stock.change_pct.toFixed(2)}%)
+                    </div>
+                </div>
+                <div class="stats-grid">
+                    <div class="stat-item">
+                        <div class="stat-label">成交量</div>
+                        <div class="stat-value volume-value">${formatNumber(stock.volume)}</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-label">成交额</div>
+                        <div class="stat-value amount-value">${formatNumber(stock.amount)}</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-label">最高</div>
+                        <div class="stat-value high-value">¥${stock.high.toFixed(2)}</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-label">最低</div>
+                        <div class="stat-value low-value">¥${stock.low.toFixed(2)}</div>
+                    </div>
+                </div>
+            `;
+
+            return card;
+        }
+
+        // 选择股票
+        function selectStock(symbol) {
+            // 移除之前的选中状态
+            document.querySelectorAll('.stock-card').forEach(card => {
+                card.classList.remove('selected');
+            });
+
+            // 添加新的选中状态
+            document.getElementById('card-' + symbol).classList.add('selected');
+
+            selectedStock = symbol;
+            const stock = stocksData[symbol];
+            document.getElementById('chartStockName').textContent = stock.name + ' - 分时走势';
+
+            fetchHistoryAndUpdateChart(symbol);
+        }
+
+        // 获取历史数据并更新图表
+        async function fetchHistoryAndUpdateChart(symbol) {
+            try {
+                const response = await fetch(`/api/history/${symbol}`);
+                const result = await response.json();
+
+                if (result.success) {
+                    historyData[symbol] = result.data;
+                    updateCharts(symbol);
+                }
+            } catch (error) {
+                console.error('获取历史数据失败:', error);
+            }
+        }
+
+        // 更新图表
+        function updateCharts(symbol) {
+            const data = historyData[symbol] || [];
+
+            if (data.length === 0) return;
+
+            const times = data.map(d => d.time.split(' ')[1] || d.time);
+            const prices = data.map(d => d.close);
+            const volumes = data.map(d => d.volume);
+
+            // 价格走势图
+            priceChart.setOption({
+                backgroundColor: 'transparent',
+                tooltip: {
+                    trigger: 'axis',
+                    backgroundColor: 'rgba(15, 23, 42, 0.9)',
+                    borderColor: '#334155',
+                    textStyle: { color: '#e2e8f0' }
+                },
+                grid: {
+                    left: '3%',
+                    right: '4%',
+                    bottom: '3%',
+                    top: '10%',
+                    containLabel: true
+                },
+                xAxis: {
+                    type: 'category',
+                    data: times,
+                    axisLine: { lineStyle: { color: '#334155' } },
+                    axisLabel: { color: '#64748b' }
+                },
+                yAxis: {
+                    type: 'value',
+                    scale: true,
+                    axisLine: { lineStyle: { color: '#334155' } },
+                    axisLabel: { color: '#64748b' },
+                    splitLine: { lineStyle: { color: '#1e293b' } }
+                },
+                series: [{
+                    data: prices,
+                    type: 'line',
+                    smooth: true,
+                    symbol: 'none',
+                    lineStyle: { color: '#3b82f6', width: 2 },
+                    areaStyle: {
+                        color: {
+                            type: 'linear',
+                            x: 0, y: 0, x2: 0, y2: 1,
+                            colorStops: [
+                                { offset: 0, color: 'rgba(59, 130, 246, 0.3)' },
+                                { offset: 1, color: 'rgba(59, 130, 246, 0)' }
+                            ]
+                        }
+                    }
+                }]
+            });
+
+            // 成交量图
+            volumeChart.setOption({
+                backgroundColor: 'transparent',
+                tooltip: {
+                    trigger: 'axis',
+                    backgroundColor: 'rgba(15, 23, 42, 0.9)',
+                    borderColor: '#334155',
+                    textStyle: { color: '#e2e8f0' }
+                },
+                grid: {
+                    left: '3%',
+                    right: '4%',
+                    bottom: '3%',
+                    top: '10%',
+                    containLabel: true
+                },
+                xAxis: {
+                    type: 'category',
+                    data: times,
+                    axisLine: { lineStyle: { color: '#334155' } },
+                    axisLabel: { color: '#64748b' }
+                },
+                yAxis: {
+                    type: 'value',
+                    axisLine: { lineStyle: { color: '#334155' } },
+                    axisLabel: { color: '#64748b' },
+                    splitLine: { lineStyle: { color: '#1e293b' } }
+                },
+                series: [{
+                    data: volumes,
+                    type: 'bar',
+                    itemStyle: { color: '#10b981' }
+                }]
+            });
+        }
+
+        // 格式化数字
+        function formatNumber(num) {
+            if (num >= 100000000) {
+                return (num / 100000000).toFixed(2) + '亿';
+            }
+            if (num >= 10000) {
+                return (num / 10000).toFixed(2) + '万';
+            }
+            return num.toFixed(0);
+        }
+
+        // 更新时间显示
+        function updateUpdateTime(timeStr) {
+            const time = new Date(timeStr);
+            document.getElementById('updateTime').textContent =
+                time.toLocaleTimeString('zh-CN');
+        }
+
+        // 初始加载
+        async function initLoad() {
+            try {
+                const response = await fetch('/api/stocks');
+                const result = await response.json();
+
+                if (result.success && result.data.length > 0) {
+                    result.data.forEach(stock => {
+                        stocksData[stock.symbol] = stock;
+                        updateStockCard(stock);
+                    });
+
+                    // 默认选中第一只股票
+                    selectStock(result.data[0].symbol);
+                }
+            } catch (error) {
+                console.error('初始加载失败:', error);
+            }
+        }
+
+        // 页面加载完成后初始化
+        initLoad();
+
+        // 窗口大小改变时重绘图表
+        window.addEventListener('resize', () => {
+            priceChart.resize();
+            volumeChart.resize();
+        });
+    </script>
+</body>
+</html>
