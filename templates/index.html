@@ -399,7 +399,6 @@
             stocksData[data.symbol] = data;
             updateStockCard(data);
             updateUpdateTime(data.time);
-
             // 如果是选中的股票，更新图表
             if (selectedStock === data.symbol) {
                 fetchHistoryAndUpdateChart(data.symbol);
@@ -514,7 +513,7 @@
             try {
                 const response = await fetch(`/api/history/${symbol}`);
                 const result = await response.json();
-
+                console.log('历史数据:', result);
                 if (result.success) {
                     historyData[symbol] = result.data;
                     updateCharts(symbol);
